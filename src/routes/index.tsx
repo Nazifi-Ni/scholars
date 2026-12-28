@@ -62,12 +62,11 @@ export const Route = createFileRoute("/")({
           <div className="absolute inset-0 bg-secondary/20 rounded-full blur-xl animate-pulse"></div>
           <Loader2 className="h-16 w-16 animate-spin text-secondary relative z-10" />
         </div>
-        <h2 className="text-2xl md:text-3xl font-extrabold text-navy tracking-tight font-heading">
-          Waking up the server...
+        <h2 className="text-xl md:text-2xl font-extrabold text-navy tracking-tight font-heading">
+          Loading latest opportunities...
         </h2>
         <p className="text-muted-foreground text-sm md:text-base max-w-md mx-auto leading-relaxed">
-          Our free servers go to sleep after inactivity. Please give it 30-60 seconds to boot up and
-          fetch the latest opportunities for you!
+          Hang tight — fetching verified scholarships, internships, and grants for you.
         </p>
       </div>
     </SiteLayout>
@@ -340,6 +339,8 @@ function HomePage() {
                             <img
                               src={`https://flagsapi.com/${country.code.toUpperCase()}/flat/64.png`}
                               alt={country.name}
+                              loading="lazy"
+                              decoding="async"
                               className="h-full w-full object-cover"
                             />
                           ) : (
@@ -417,6 +418,8 @@ function HomePage() {
                           <img
                             src={getImageUrl(opp.featured_image ?? opp.image_url)}
                             alt={opp.title}
+                            loading="lazy"
+                            decoding="async"
                             className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
                           />
                           <div className="absolute inset-0 bg-gradient-to-t from-navy/95 via-navy/40 to-transparent" />

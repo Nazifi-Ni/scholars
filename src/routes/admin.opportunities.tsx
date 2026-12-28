@@ -294,6 +294,7 @@ export function AdminOpportunities() {
 
   // Form State
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [formData, setFormData] = useState<any>(INITIAL_FORM_STATE);
   const [activeTab, setActiveTab] = useState<string>("basic");
   const [previewImage, setPreviewImage] = useState<string | null>(null);
@@ -406,9 +407,7 @@ export function AdminOpportunities() {
     return String(raw);
   };
 
-  const handleEdit = (opp: any) => {
-    setEditingId(opp.id);
-    setSelectedImageFile(null);
+  const populateFormFromOpportunity = (opp: any) => {
     const existingImg = opp.featured_image || opp.image_url;
     setPreviewImage(existingImg ? getImageUrl(existingImg) : null);
 
@@ -461,8 +460,26 @@ export function AdminOpportunities() {
       meta_keywords: opp.meta_keywords || "",
       focus_keyword: opp.focus_keyword || "",
     });
+  };
+
+  const handleEdit = async (opp: any) => {
+    setEditingId(opp.id);
+    setSelectedImageFile(null);
+    populateFormFromOpportunity(opp);
     setActiveTab("basic");
     setIsModalOpen(true);
+
+    // Fetch full record (list endpoint omits heavy markdown fields for speed)
+    setIsLoadingDetail(true);
+    try {
+      const fullOpp = await adminJson(`/admin/opportunities/${opp.id}`, { token });
+      populateFormFromOpportunity(fullOpp);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to load full opportunity details.");
+      setIsModalOpen(false);
+    } finally {
+      setIsLoadingDetail(false);
+    }
   };
 
   const handleCreate = () => {
@@ -685,16 +702,21 @@ export function AdminOpportunities() {
     }
   };
 
-  // Counts & Filtering
-  const countNeedsReview = opportunities.filter(
-    (o) =>
+  const needsEditorialReview = (o: any) => {
+    const hasVerdict = o.has_editorial_verdict !== undefined ? Boolean(o.has_editorial_verdict) : Boolean(o.editorial_verdict);
+    const hasBestFor = o.has_best_for !== undefined ? Boolean(o.has_best_for) : Boolean(o.best_for);
+    return (
       !o.is_verified ||
       o.verification_status === "needs_review" ||
       o.verification_status === "unverified" ||
-      !o.editorial_verdict ||
-      !o.best_for ||
-      !o.official_source_url,
-  ).length;
+      !hasVerdict ||
+      !hasBestFor ||
+      !o.official_source_url
+    );
+  };
+
+  // Counts & Filtering
+  const countNeedsReview = opportunities.filter(needsEditorialReview).length;
 
   const countVerified = opportunities.filter(
     (o) => (o.verification_status === "verified" || o.is_verified) && !o.is_expired,
@@ -716,14 +738,7 @@ export function AdminOpportunities() {
     }
 
     if (filterTab === "needs_review") {
-      return (
-        !opp.is_verified ||
-        opp.verification_status === "needs_review" ||
-        opp.verification_status === "unverified" ||
-        !opp.editorial_verdict ||
-        !opp.best_for ||
-        !opp.official_source_url
-      );
+      return needsEditorialReview(opp);
     }
     if (filterTab === "verified") {
       return (opp.verification_status === "verified" || opp.is_verified) && !opp.is_expired;
@@ -1233,7 +1248,7 @@ Official Website: https://www.rhodeshouse.ox.ac.uk`}
               <Button
                 type="button"
                 onClick={handleSubmit}
-                disabled={isSubmitting}
+                disabled={isSubmitting || isLoadingDetail}
                 className="bg-[#0a1128] hover:bg-[#142148] text-white text-xs font-semibold h-9 px-4 rounded-xl shadow-sm"
               >
                 {isSubmitting ? "Saving..." : editingId ? "Save Changes" : "Publish"}
@@ -1279,6 +1294,12 @@ Official Website: https://www.rhodeshouse.ox.ac.uk`}
           </div>
 
           {/* Form Scroll Body */}
+          {isLoadingDetail ? (
+            <div className="flex-1 flex flex-col items-center justify-center py-24 text-gray-500 gap-3">
+              <Loader2 className="h-7 w-7 animate-spin text-emerald-600" />
+              <p className="text-sm font-medium">Loading full opportunity details...</p>
+            </div>
+          ) : (
           <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto flex flex-col font-sans">
             <div className="p-6 flex-1">
               {/* STEP 1: Basic Info & Provider */}
@@ -2239,6 +2260,7 @@ Official Website: https://www.rhodeshouse.ox.ac.uk`}
               </div>
             </div>
           </form>
+          )}
         </DialogContent>
       </Dialog>
     </div>

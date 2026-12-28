@@ -10,6 +10,10 @@ php artisan migrate --force
 echo "Creating storage link..."
 php artisan storage:link
 
+# Ensure cache directories exist and are writable
+mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views
+chown -R www-data:www-data storage/framework/cache storage/framework/sessions storage/framework/views 2>/dev/null || true
+
 # Clear and cache configurations
 echo "Caching configuration and routes..."
 php artisan optimize:clear

@@ -57,10 +57,24 @@ export async function adminFetch(
     mergedHeaders.set("Authorization", `Bearer ${token}`);
   }
 
-  const res = await fetch(`${baseUrl}${normalizedPath}`, {
-    ...rest,
-    headers: mergedHeaders,
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 20_000);
+
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}${normalizedPath}`, {
+      ...rest,
+      headers: mergedHeaders,
+      signal: rest.signal ?? controller.signal,
+    });
+  } catch (err: any) {
+    if (err?.name === "AbortError") {
+      throw new ApiError("Request timed out on slow connection. Please tap Retry.", 408);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   if (res.status === 401) {
     handleSessionExpired();

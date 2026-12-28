@@ -55,6 +55,7 @@ export function OpportunityCard({ opportunity }: { opportunity: OpportunityCardD
             alt={opportunity.title}
             className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
             loading="lazy"
+            decoding="async"
           />
         ) : (
           <div className="h-full w-full flex items-center justify-center bg-gradient-to-br from-navy/10 via-navy/5 to-secondary/10">

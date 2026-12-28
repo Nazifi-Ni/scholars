@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Support\PublicCache;
 
 class SettingController extends Controller
 {
@@ -49,6 +50,7 @@ class SettingController extends Controller
             }
         }
 
+        PublicCache::bumpVersion();
         return response()->json(['message' => 'Settings saved successfully']);
     }
 }

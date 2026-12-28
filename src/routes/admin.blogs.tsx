@@ -86,6 +86,7 @@ function AdminBlogs() {
 
   // Form State
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [formData, setFormData] = useState<any>(INITIAL_BLOG_FORM);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
@@ -135,9 +136,7 @@ function AdminBlogs() {
     });
   };
 
-  const handleEdit = (blog: any) => {
-    setEditingId(blog.id);
-    setSelectedImageFile(null);
+  const populateBlogForm = (blog: any) => {
     setPreviewImage(blog.featured_image ? getImageUrl(blog.featured_image) : null);
     setFormData({
       title: blog.title || "",
@@ -152,7 +151,25 @@ function AdminBlogs() {
       meta_description: blog.meta_description || "",
       meta_keywords: blog.meta_keywords || "",
     });
+  };
+
+  const handleEdit = async (blog: any) => {
+    setEditingId(blog.id);
+    setSelectedImageFile(null);
+    populateBlogForm(blog);
     setIsModalOpen(true);
+
+    // Fetch full post (list endpoint omits longText content for speed)
+    setIsLoadingDetail(true);
+    try {
+      const fullPost = await adminJson(`/admin/blogs/${blog.id}`, { token });
+      populateBlogForm(fullPost);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to load full blog post.");
+      setIsModalOpen(false);
+    } finally {
+      setIsLoadingDetail(false);
+    }
   };
 
   const handleCreate = () => {
@@ -416,6 +433,12 @@ function AdminBlogs() {
             <DialogTitle className="text-xl">{editingId ? "Edit Post" : "Create Post"}</DialogTitle>
           </DialogHeader>
 
+          {isLoadingDetail ? (
+            <div className="flex-1 flex flex-col items-center justify-center py-20 text-gray-500 gap-3">
+              <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
+              <p className="text-sm font-medium">Loading full blog post...</p>
+            </div>
+          ) : (
           <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-2">
@@ -587,6 +610,7 @@ function AdminBlogs() {
               </Button>
             </div>
           </form>
+          )}
         </DialogContent>
       </Dialog>
     </div>

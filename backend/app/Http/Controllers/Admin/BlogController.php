@@ -5,13 +5,31 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\BlogPost;
+use App\Support\PublicCache;
 use Cloudinary\Cloudinary;
 
 class BlogController extends Controller
 {
     public function index()
     {
-        return response()->json(BlogPost::orderBy('created_at', 'desc')->get());
+        return response()->json(
+            BlogPost::select([
+                'id',
+                'title',
+                'slug',
+                'excerpt',
+                'featured_image',
+                'category',
+                'tags',
+                'reading_minutes',
+                'status',
+                'published_at',
+                'created_at',
+                'updated_at',
+            ])
+                ->orderBy('created_at', 'desc')
+                ->get()
+        );
     }
 
     private function uploadImage(Request $request): ?string
@@ -67,6 +85,7 @@ class BlogController extends Controller
         $validated['reading_minutes'] = (int) ($validated['reading_minutes'] ?? 4);
 
         $post = BlogPost::create($validated);
+        PublicCache::bumpVersion();
         return response()->json($post, 201);
     }
 
@@ -106,6 +125,7 @@ class BlogController extends Controller
         $validated['reading_minutes'] = (int) ($validated['reading_minutes'] ?? 4);
 
         $post->update($validated);
+        PublicCache::bumpVersion();
         return response()->json($post);
     }
 
@@ -113,6 +133,7 @@ class BlogController extends Controller
     {
         $post = BlogPost::findOrFail($id);
         $post->delete();
+        PublicCache::bumpVersion();
         return response()->json(null, 204);
     }
 }

@@ -1,43 +1,27 @@
-import { useEffect, useState } from "react";
 import { useRouterState } from "@tanstack/react-router";
 
+/**
+ * Lightweight, non-blocking top progress bar shown only during active route transitions.
+ * Replaces the previous 1.2s artificial blocking splash screen so pages render immediately.
+ */
 export function GlobalLoadingScreen() {
-  const [isMounted, setIsMounted] = useState(false);
   const isRouting = useRouterState({ select: (s) => s.status === "pending" });
 
-  useEffect(() => {
-    // Initial splash screen delay to ensure the logo animation is seen
-    const timer = setTimeout(() => {
-      setIsMounted(true);
-    }, 1200);
-    return () => clearTimeout(timer);
-  }, []);
-
-  // Show if we are still in the initial mount delay OR if the router is actively fetching a new page
-  const showLoading = !isMounted || isRouting;
-
-  if (!showLoading) return null;
+  if (!isRouting) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-background/80 backdrop-blur-sm">
-      <div className="relative flex flex-col items-center">
-        {/* Pulsing rings behind the logo */}
-        <div className="absolute inset-0 -m-12 animate-[ping_2s_cubic-bezier(0,0,0.2,1)_infinite] rounded-full border-4 border-primary/20" />
-        <div className="absolute inset-0 -m-8 animate-[ping_1.5s_cubic-bezier(0,0,0.2,1)_infinite] rounded-full border-4 border-primary/40" />
-
-        {/* Bouncing Logo */}
-        <div className="relative z-10 flex flex-col items-center justify-center animate-bounce-subtle">
-          <img
-            src="/logo.png"
-            alt="ScholarsConnect Loading"
-            className="w-24 h-auto drop-shadow-xl filter contrast-125 saturate-150"
-          />
-        </div>
-
-        <p className="mt-12 animate-pulse text-lg font-medium text-foreground tracking-wide">
-          Connecting Dreams to Opportunities...
-        </p>
-      </div>
+    <div
+      className="fixed top-0 left-0 right-0 z-[100] h-1 bg-transparent overflow-hidden pointer-events-none"
+      role="progressbar"
+      aria-label="Loading page"
+    >
+      <div className="h-full w-1/2 bg-gradient-to-r from-emerald-500 via-secondary to-indigo-500 animate-[sc-progress_1.1s_ease-in-out_infinite] rounded-r-full shadow-sm" />
+      <style>{`
+        @keyframes sc-progress {
+          0% { transform: translateX(-100%); }
+          100% { transform: translateX(300%); }
+        }
+      `}</style>
     </div>
   );
 }

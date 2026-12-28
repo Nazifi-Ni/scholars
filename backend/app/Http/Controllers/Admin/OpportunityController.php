@@ -5,13 +5,44 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\Opportunity;
+use App\Support\PublicCache;
 use Cloudinary\Cloudinary;
 
 class OpportunityController extends Controller
 {
     public function index()
     {
-        return response()->json(Opportunity::with('category', 'country')->latest()->get());
+        $items = Opportunity::select([
+            'id',
+            'title',
+            'slug',
+            'provider',
+            'opportunity_type',
+            'funding_type',
+            'category_id',
+            'country_id',
+            'university_id',
+            'organization_id',
+            'deadline',
+            'status',
+            'verification_status',
+            'official_source_url',
+            'last_verified_at',
+            'is_verified',
+            'is_featured',
+            'is_sponsored',
+            'is_expired',
+            'views_count',
+            'created_at',
+            'updated_at',
+        ])
+            ->selectRaw("CASE WHEN editorial_verdict IS NOT NULL AND TRIM(editorial_verdict) <> '' THEN 1 ELSE 0 END AS has_editorial_verdict")
+            ->selectRaw("CASE WHEN best_for IS NOT NULL AND TRIM(best_for) <> '' THEN 1 ELSE 0 END AS has_best_for")
+            ->with(['category:id,name,slug', 'country:id,name,slug,flag_emoji', 'university:id,name', 'organization:id,name'])
+            ->latest()
+            ->get();
+
+        return response()->json($items);
     }
 
     private function handleJsonInput($input)
@@ -130,6 +161,7 @@ class OpportunityController extends Controller
             $data = $this->normalizePayload($request, $data);
 
             $opportunity = Opportunity::create($data);
+            PublicCache::bumpVersion();
             $opportunity->load('category', 'country');
             return response()->json($opportunity, 201);
         } catch (\Illuminate\Validation\ValidationException $e) {
@@ -161,6 +193,7 @@ class OpportunityController extends Controller
             $data = $this->normalizePayload($request, $data);
 
             $opportunity->update($data);
+            PublicCache::bumpVersion();
             $opportunity->load('category', 'country');
             return response()->json($opportunity);
         } catch (\Illuminate\Validation\ValidationException $e) {
@@ -184,6 +217,7 @@ class OpportunityController extends Controller
     public function destroy($id)
     {
         Opportunity::findOrFail($id)->delete();
+        PublicCache::bumpVersion();
         return response()->json(null, 204);
     }
 }

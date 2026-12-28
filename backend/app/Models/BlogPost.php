@@ -42,6 +42,11 @@ class BlogPost extends Model
 
     public function getReadingMinutesAttribute($value)
     {
+        // When `content` is not selected (e.g. lightweight list queries), return the stored column value.
+        if (!array_key_exists('content', $this->attributes)) {
+            return $value ? (int) $value : 4;
+        }
+
         $text = $this->content ?: $this->excerpt ?: '';
         $clean = preg_replace('/!\[.*?\]\(.*?\)/', '', $text);
         $clean = preg_replace('/\[(.*?)\]\(.*?\)/', '$1', $clean);

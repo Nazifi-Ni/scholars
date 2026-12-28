@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\Category;
+use App\Support\PublicCache;
 
 class CategoryController extends Controller
 {
@@ -26,6 +27,7 @@ class CategoryController extends Controller
         $validated['sort_order'] = (int) ($validated['sort_order'] ?? 0);
 
         $category = Category::create($validated);
+        PublicCache::bumpVersion();
         return response()->json($category, 201);
     }
 
@@ -47,12 +49,14 @@ class CategoryController extends Controller
         $validated['sort_order'] = (int) ($validated['sort_order'] ?? 0);
 
         $category->update($validated);
+        PublicCache::bumpVersion();
         return response()->json($category);
     }
 
     public function destroy(Category $category)
     {
         $category->delete();
+        PublicCache::bumpVersion();
         return response()->json(null, 204);
     }
 
@@ -60,6 +64,7 @@ class CategoryController extends Controller
     {
         $category->is_featured_on_home = !$category->is_featured_on_home;
         $category->save();
+        PublicCache::bumpVersion();
         return response()->json($category);
     }
 }
