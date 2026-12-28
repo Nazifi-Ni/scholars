@@ -25,6 +25,7 @@ class AuthController extends Controller
         ]);
 
         $token = $user->createToken('auth_token')->plainTextToken;
+        $user->load('roles');
 
         return response()->json([
             'access_token' => $token,
@@ -49,6 +50,7 @@ class AuthController extends Controller
         }
 
         $token = $user->createToken('auth_token')->plainTextToken;
+        $user->load('roles');
 
         return response()->json([
             'access_token' => $token,

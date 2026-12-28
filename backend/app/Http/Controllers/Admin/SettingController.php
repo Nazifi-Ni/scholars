@@ -23,12 +23,30 @@ class SettingController extends Controller
     public function store(Request $request)
     {
         $data = $request->all();
+        $now = now();
 
         foreach ($data as $key => $value) {
-            DB::table('site_settings')->updateOrInsert(
-                ['key' => $key],
-                ['value' => $value, 'updated_at' => now()]
-            );
+            if (!is_string($key) || $key === '') {
+                continue;
+            }
+
+            $storedValue = is_array($value) || is_object($value)
+                ? json_encode($value)
+                : ($value === null ? '' : (string) $value);
+
+            $exists = DB::table('site_settings')->where('key', $key)->exists();
+            if ($exists) {
+                DB::table('site_settings')
+                    ->where('key', $key)
+                    ->update(['value' => $storedValue, 'updated_at' => $now]);
+            } else {
+                DB::table('site_settings')->insert([
+                    'key' => $key,
+                    'value' => $storedValue,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            }
         }
 
         return response()->json(['message' => 'Settings saved successfully']);

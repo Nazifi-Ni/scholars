@@ -14,6 +14,31 @@ class BlogController extends Controller
         return response()->json(BlogPost::orderBy('created_at', 'desc')->get());
     }
 
+    private function uploadImage(Request $request): ?string
+    {
+        if (!$request->hasFile('image')) {
+            return null;
+        }
+
+        $cloudinaryUrl = config('services.cloudinary.url');
+        if ($cloudinaryUrl) {
+            try {
+                $cloudinary = new Cloudinary($cloudinaryUrl);
+                $uploadResult = $cloudinary->uploadApi()->upload($request->file('image')->getRealPath(), [
+                    'folder' => 'scholarsconnect/blogs'
+                ]);
+                if (!empty($uploadResult['secure_url'])) {
+                    return $uploadResult['secure_url'];
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Cloudinary upload failed for blog: ' . $e->getMessage());
+            }
+        }
+
+        $path = $request->file('image')->store('blogs', 'public');
+        return '/storage/' . $path;
+    }
+
     public function store(Request $request)
     {
         $validated = $request->validate([
@@ -23,32 +48,23 @@ class BlogController extends Controller
             'content' => 'nullable|string',
             'category' => 'nullable|string',
             'tags' => 'nullable|array',
-            'reading_minutes' => 'integer',
+            'reading_minutes' => 'nullable|integer|min:1',
             'status' => 'required|in:draft,published,archived,closed',
+            'image' => 'nullable|image|max:5120',
             'meta_title' => 'nullable|string|max:255',
             'meta_description' => 'nullable|string',
             'meta_keywords' => 'nullable|string',
         ]);
-        
-        if ($request->hasFile('image')) {
-            if (env('CLOUDINARY_URL')) {
-                try {
-                    $cloudinary = new Cloudinary(env('CLOUDINARY_URL'));
-                    $uploadResult = $cloudinary->uploadApi()->upload($request->file('image')->getRealPath(), [
-                        'folder' => 'scholarsconnect/blogs'
-                    ]);
-                    $validated['featured_image'] = $uploadResult['secure_url'];
-                } catch (\Exception $e) {
-                    $path = $request->file('image')->store('blogs', 'public');
-                    $validated['featured_image'] = '/storage/' . $path;
-                }
-            } else {
-                $path = $request->file('image')->store('blogs', 'public');
-                $validated['featured_image'] = '/storage/' . $path;
-            }
+
+        unset($validated['image']);
+
+        $uploadedUrl = $this->uploadImage($request);
+        if ($uploadedUrl !== null) {
+            $validated['featured_image'] = $uploadedUrl;
         }
 
         $validated['tags'] = $validated['tags'] ?? [];
+        $validated['reading_minutes'] = (int) ($validated['reading_minutes'] ?? 4);
 
         $post = BlogPost::create($validated);
         return response()->json($post, 201);
@@ -71,32 +87,23 @@ class BlogController extends Controller
             'content' => 'nullable|string',
             'category' => 'nullable|string',
             'tags' => 'nullable|array',
-            'reading_minutes' => 'integer',
+            'reading_minutes' => 'nullable|integer|min:1',
             'status' => 'required|in:draft,published,archived,closed',
+            'image' => 'nullable|image|max:5120',
             'meta_title' => 'nullable|string|max:255',
             'meta_description' => 'nullable|string',
             'meta_keywords' => 'nullable|string',
         ]);
-        
-        if ($request->hasFile('image')) {
-            if (env('CLOUDINARY_URL')) {
-                try {
-                    $cloudinary = new Cloudinary(env('CLOUDINARY_URL'));
-                    $uploadResult = $cloudinary->uploadApi()->upload($request->file('image')->getRealPath(), [
-                        'folder' => 'scholarsconnect/blogs'
-                    ]);
-                    $validated['featured_image'] = $uploadResult['secure_url'];
-                } catch (\Exception $e) {
-                    $path = $request->file('image')->store('blogs', 'public');
-                    $validated['featured_image'] = '/storage/' . $path;
-                }
-            } else {
-                $path = $request->file('image')->store('blogs', 'public');
-                $validated['featured_image'] = '/storage/' . $path;
-            }
+
+        unset($validated['image']);
+
+        $uploadedUrl = $this->uploadImage($request);
+        if ($uploadedUrl !== null) {
+            $validated['featured_image'] = $uploadedUrl;
         }
 
         $validated['tags'] = $validated['tags'] ?? [];
+        $validated['reading_minutes'] = (int) ($validated['reading_minutes'] ?? 4);
 
         $post->update($validated);
         return response()->json($post);

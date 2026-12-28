@@ -1,7 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAuth } from "@/hooks/use-auth";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import {
   LineChart,
   Line,
@@ -12,16 +13,27 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { Badge } from "@/components/ui/badge";
-import { FileText, Globe, Users, Mail, TrendingUp } from "lucide-react";
+import {
+  FileText,
+  Globe,
+  Users,
+  Mail,
+  TrendingUp,
+  RefreshCw,
+  AlertCircle,
+  PlusCircle,
+  Tags,
+} from "lucide-react";
+import { adminJson } from "@/lib/admin-api";
 
 const mockChartData = [
-  { name: "Mon", views: 0 },
-  { name: "Tue", views: 0 },
-  { name: "Wed", views: 0 },
-  { name: "Thu", views: 0 },
-  { name: "Fri", views: 0 },
-  { name: "Sat", views: 0 },
-  { name: "Sun", views: 0 },
+  { name: "Mon", views: 0, visitors: 0 },
+  { name: "Tue", views: 0, visitors: 0 },
+  { name: "Wed", views: 0, visitors: 0 },
+  { name: "Thu", views: 0, visitors: 0 },
+  { name: "Fri", views: 0, visitors: 0 },
+  { name: "Sat", views: 0, visitors: 0 },
+  { name: "Sun", views: 0, visitors: 0 },
 ];
 
 export const Route = createFileRoute("/admin/")({
@@ -31,49 +43,52 @@ export const Route = createFileRoute("/admin/")({
 function AdminDashboard() {
   const { token } = useAuth();
   const [stats, setStats] = useState<any>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchStats = useCallback(async () => {
+    if (!token) return;
+    setIsLoading(true);
+    setError(null);
+    try {
+      const data = await adminJson("/admin/stats", { token });
+      setStats(data);
+    } catch (err: any) {
+      setError(err.message || "Failed to load dashboard stats.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [token]);
 
   useEffect(() => {
-    const fetchStats = async () => {
-      const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api";
-      try {
-        const res = await fetch(`${API_BASE_URL}/admin/stats`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (res.ok) {
-          setStats(await res.json());
-        }
-      } catch (e) {
-        console.error("Failed to load stats", e);
-      }
-    };
     if (token) fetchStats();
-  }, [token]);
+  }, [token, fetchStats]);
 
   const statCards = [
     {
       title: "Total Opportunities",
-      value: stats?.opportunities_count || 0,
+      value: stats?.opportunities_count ?? 0,
       icon: FileText,
       color: "text-indigo-600",
       bg: "bg-indigo-50",
     },
     {
       title: "Total Website Views",
-      value: stats?.total_views?.toLocaleString() || 0,
+      value: Number(stats?.total_views ?? 0).toLocaleString(),
       icon: Globe,
       color: "text-emerald-600",
       bg: "bg-emerald-50",
     },
     {
       title: "Registered Users",
-      value: stats?.users_count || 0,
+      value: stats?.users_count ?? 0,
       icon: Users,
       color: "text-blue-600",
       bg: "bg-blue-50",
     },
     {
       title: "Newsletter Subscribers",
-      value: stats?.subscribers_count || 0,
+      value: stats?.subscribers_count ?? 0,
       icon: Mail,
       color: "text-rose-600",
       bg: "bg-rose-50",
@@ -82,12 +97,50 @@ function AdminDashboard() {
 
   return (
     <div className="space-y-8 pb-12 animate-in fade-in slide-in-from-bottom-4 duration-500">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-gray-900">Dashboard</h1>
-          <p className="text-sm text-gray-500 mt-1">Welcome back. Here's what's happening today.</p>
+          <p className="text-sm text-gray-500 mt-1">
+            Welcome back. Here's what's happening on ScholarsConnect.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={fetchStats}
+            disabled={isLoading}
+            className="rounded-xl"
+          >
+            <RefreshCw className={`w-4 h-4 mr-1.5 ${isLoading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+          <Link to="/admin/opportunities">
+            <Button size="sm" className="bg-[#0a1128] hover:bg-[#142148] text-white rounded-xl">
+              <PlusCircle className="w-4 h-4 mr-1.5 text-emerald-400" />
+              Opportunities
+            </Button>
+          </Link>
+          <Link to="/admin/categories">
+            <Button variant="outline" size="sm" className="rounded-xl">
+              <Tags className="w-4 h-4 mr-1.5" />
+              Categories
+            </Button>
+          </Link>
         </div>
       </div>
+
+      {error && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={fetchStats} className="bg-white">
+            Retry
+          </Button>
+        </div>
+      )}
 
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
         {statCards.map((card, i) => {
@@ -101,7 +154,11 @@ function AdminDashboard() {
                 </div>
               </CardHeader>
               <CardContent>
-                <div className="text-3xl font-bold text-gray-900">{card.value}</div>
+                {isLoading && !stats ? (
+                  <div className="h-9 w-20 bg-gray-100 animate-pulse rounded-lg" />
+                ) : (
+                  <div className="text-3xl font-bold text-gray-900">{card.value}</div>
+                )}
               </CardContent>
             </Card>
           );
@@ -202,10 +259,17 @@ function AdminDashboard() {
                   </div>
                 </div>
               ))}
-              {!stats?.popular_opportunities?.length && (
+              {!isLoading && !stats?.popular_opportunities?.length && (
                 <div className="text-center py-12 text-gray-500 flex flex-col items-center">
                   <FileText className="w-8 h-8 text-gray-300 mb-2" />
                   <p>No popular opportunities yet.</p>
+                </div>
+              )}
+              {isLoading && !stats && (
+                <div className="space-y-3 py-4">
+                  {[1, 2, 3].map((n) => (
+                    <div key={n} className="h-10 bg-gray-100 animate-pulse rounded-lg" />
+                  ))}
                 </div>
               )}
             </div>

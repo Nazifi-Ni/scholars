@@ -1,9 +1,15 @@
 import { createContext, useContext, useState, useEffect } from "react";
 
+type UserRole = {
+  id?: number;
+  role: string;
+};
+
 type User = {
   id: number;
   name: string;
   email: string;
+  roles?: UserRole[];
 };
 
 type AuthContextType = {
@@ -22,14 +28,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    const storedToken = localStorage.getItem("auth_token");
-    const storedUser = localStorage.getItem("auth_user");
+    try {
+      const storedToken = localStorage.getItem("auth_token");
+      const storedUser = localStorage.getItem("auth_user");
 
-    if (storedToken && storedUser) {
-      setToken(storedToken);
-      setUser(JSON.parse(storedUser));
+      if (storedToken && storedUser) {
+        setToken(storedToken);
+        setUser(JSON.parse(storedUser));
+      }
+    } catch {
+      localStorage.removeItem("auth_token");
+      localStorage.removeItem("auth_user");
+    } finally {
+      setIsLoading(false);
     }
-    setIsLoading(false);
   }, []);
 
   const login = (newToken: string, newUser: User) => {

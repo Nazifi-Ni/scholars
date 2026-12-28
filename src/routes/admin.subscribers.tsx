@@ -1,9 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useAuth } from "@/hooks/use-auth";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-import { Copy, Mail, Users } from "lucide-react";
+import { Copy, Mail, Users, AlertCircle, Search, X, Download } from "lucide-react";
+import { adminJson } from "@/lib/admin-api";
 
 export const Route = createFileRoute("/admin/subscribers")({
   component: AdminSubscribers,
@@ -13,31 +15,56 @@ function AdminSubscribers() {
   const { token } = useAuth();
   const [subscribers, setSubscribers] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
 
-  useEffect(() => {
-    const fetchSubscribers = async () => {
-      setIsLoading(true);
-      const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api";
-      try {
-        const res = await fetch(`${API_BASE_URL}/admin/subscribers`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (res.ok) setSubscribers(await res.json());
-      } catch (e) {
-        toast.error("Failed to load subscribers");
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    if (token) fetchSubscribers();
+  const fetchSubscribers = useCallback(async () => {
+    if (!token) return;
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const data = await adminJson<any[]>("/admin/subscribers", { token });
+      setSubscribers(Array.isArray(data) ? data : []);
+    } catch (err: any) {
+      setLoadError(err.message || "Failed to load subscribers");
+      toast.error(err.message || "Failed to load subscribers");
+    } finally {
+      setIsLoading(false);
+    }
   }, [token]);
 
-  const copyEmails = () => {
-    const emails = subscribers.map((s) => s.email).join(", ");
-    navigator.clipboard.writeText(emails);
-    toast.success("Emails copied to clipboard!", {
-      description: `Successfully copied ${subscribers.length} email addresses.`,
-    });
+  useEffect(() => {
+    if (token) fetchSubscribers();
+  }, [token, fetchSubscribers]);
+
+  const filtered = subscribers.filter((s) =>
+    searchQuery.trim() ? s.email?.toLowerCase().includes(searchQuery.toLowerCase()) : true,
+  );
+
+  const copyEmails = async () => {
+    try {
+      const emails = filtered.map((s) => s.email).join(", ");
+      await navigator.clipboard.writeText(emails);
+      toast.success("Emails copied to clipboard!", {
+        description: `Successfully copied ${filtered.length} email addresses.`,
+      });
+    } catch {
+      toast.error("Unable to copy to clipboard.");
+    }
+  };
+
+  const exportCsv = () => {
+    const header = "email,subscribed_at\n";
+    const rows = filtered
+      .map((s) => `"${String(s.email || "").replace(/"/g, '""')}","${s.created_at || ""}"`)
+      .join("\n");
+    const blob = new Blob([header + rows], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `scholarsconnect-subscribers-${new Date().toISOString().split("T")[0]}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -52,14 +79,55 @@ function AdminSubscribers() {
             Manage your mailing list ({subscribers.length} total).
           </p>
         </div>
-        <Button
-          onClick={copyEmails}
-          className="bg-indigo-600 hover:bg-indigo-700 shadow-md shadow-indigo-200"
-          disabled={subscribers.length === 0 || isLoading}
-        >
-          <Copy className="mr-2 h-4 w-4" /> Copy All Emails
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={exportCsv}
+            disabled={filtered.length === 0 || isLoading}
+          >
+            <Download className="mr-2 h-4 w-4" /> Export CSV
+          </Button>
+          <Button
+            onClick={copyEmails}
+            className="bg-indigo-600 hover:bg-indigo-700 shadow-md shadow-indigo-200"
+            disabled={filtered.length === 0 || isLoading}
+          >
+            <Copy className="mr-2 h-4 w-4" /> Copy Emails
+          </Button>
+        </div>
       </div>
+
+      {loadError && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={fetchSubscribers} className="bg-white">
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {subscribers.length > 0 && (
+        <div className="relative w-full sm:w-80">
+          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+          <Input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Filter by email..."
+            className="bg-white border-gray-200 text-xs rounded-full pl-9 pr-8 h-9"
+          />
+          {searchQuery && (
+            <button
+              onClick={() => setSearchQuery("")}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Table */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
@@ -83,7 +151,7 @@ function AdminSubscribers() {
                   </td>
                 </tr>
               ) : (
-                subscribers.map((sub: any) => (
+                filtered.map((sub: any) => (
                   <tr key={sub.id} className="hover:bg-gray-50/50 transition-colors group">
                     <td className="px-6 py-4">
                       <div className="w-10 h-10 rounded-full bg-indigo-50 border border-indigo-100 flex items-center justify-center shrink-0">
@@ -101,16 +169,22 @@ function AdminSubscribers() {
                   </tr>
                 ))
               )}
-              {!isLoading && subscribers.length === 0 && (
+              {!isLoading && filtered.length === 0 && (
                 <tr>
                   <td colSpan={3} className="px-6 py-16 text-center text-gray-500">
                     <div className="flex flex-col items-center justify-center">
                       <div className="h-16 w-16 rounded-full bg-gray-50 flex items-center justify-center mb-4">
                         <Mail className="h-8 w-8 text-gray-300" />
                       </div>
-                      <p className="text-lg font-medium text-gray-900">No subscribers found yet.</p>
+                      <p className="text-lg font-medium text-gray-900">
+                        {subscribers.length === 0
+                          ? "No subscribers found yet."
+                          : "No subscribers match your search."}
+                      </p>
                       <p className="text-sm mt-1">
-                        Users who subscribe to your newsletter will appear here.
+                        {subscribers.length === 0
+                          ? "Users who subscribe to your newsletter will appear here."
+                          : "Try clearing the filter above."}
                       </p>
                     </div>
                   </td>

@@ -1,7 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { OPP_CARD_SELECT, OPP_FULL_SELECT, type SearchFilters } from "@/lib/sc-shared";
 
-const API_BASE_URL = process.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api";
+const rawApiBase = (process.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api")
+  .trim()
+  .replace(/\/+$/, "");
+const API_BASE_URL = rawApiBase.endsWith("/api") ? rawApiBase : `${rawApiBase}/api`;
 
 export const getHomeData = createServerFn({ method: "GET" }).handler(async () => {
   const response = await fetch(`${API_BASE_URL}/home`);

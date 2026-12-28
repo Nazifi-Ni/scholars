@@ -197,10 +197,10 @@ export function getImageUrl(path: string | null | undefined): string {
   if (!path) return "/placeholder.jpg";
   if (path.startsWith("http")) return path;
 
-  const baseUrl = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api").replace(
-    "/api",
-    "",
-  );
+  const raw = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api")
+    .trim()
+    .replace(/\/+$/, "");
+  const baseUrl = raw.endsWith("/api") ? raw.slice(0, -4) : raw;
   return `${baseUrl}${path.startsWith("/") ? path : "/" + path}`;
 }
 

@@ -20,8 +20,10 @@ class CategoryController extends Controller
             'slug' => 'required|string|max:255|unique:categories',
             'icon' => 'nullable|string|max:255',
             'description' => 'nullable|string',
-            'sort_order' => 'integer'
+            'sort_order' => 'nullable|integer'
         ]);
+
+        $validated['sort_order'] = (int) ($validated['sort_order'] ?? 0);
 
         $category = Category::create($validated);
         return response()->json($category, 201);
@@ -39,8 +41,10 @@ class CategoryController extends Controller
             'slug' => 'required|string|max:255|unique:categories,slug,' . $category->id,
             'icon' => 'nullable|string|max:255',
             'description' => 'nullable|string',
-            'sort_order' => 'integer'
+            'sort_order' => 'nullable|integer'
         ]);
+
+        $validated['sort_order'] = (int) ($validated['sort_order'] ?? 0);
 
         $category->update($validated);
         return response()->json($category);

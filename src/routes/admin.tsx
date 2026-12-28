@@ -13,11 +13,11 @@ import {
   Users,
   SlidersHorizontal,
   GraduationCap,
-  Sparkles,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useState } from "react";
+import { getApiBaseUrl } from "@/lib/admin-api";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -97,8 +97,11 @@ function SidebarContent({
             </div>
             {section.items.map((item) => {
               const Icon = item.icon;
+              const normalizedPath = pathname.replace(/\/+$/, "") || "/";
               const isActive =
-                item.to === "/admin" ? pathname === "/admin" : pathname.startsWith(item.to);
+                item.to === "/admin"
+                  ? normalizedPath === "/admin"
+                  : normalizedPath.startsWith(item.to);
 
               return (
                 <Link
@@ -162,10 +165,11 @@ function SidebarContent({
 }
 
 function AdminLayout() {
-  const { user, logout, isLoading } = useAuth();
+  const { user, token, logout, isLoading } = useAuth();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const isLoginPage = location.pathname === "/admin/login";
+  const normalizedPathname = location.pathname.replace(/\/+$/, "") || "/";
+  const isLoginPage = normalizedPathname === "/admin/login";
 
   if (isLoading) {
     return (
@@ -200,20 +204,31 @@ function AdminLayout() {
     return <Outlet />;
   }
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (token) {
+      try {
+        await fetch(`${getApiBaseUrl()}/auth/logout`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+        });
+      } catch {
+        // Proceed with local logout even if API is unreachable
+      }
+    }
     logout();
     window.location.href = "/admin/login";
   };
 
   // Breadcrumbs title helper
   const getPageTitle = (path: string) => {
-    if (path === "/admin") return "Editorial Overview";
-    if (path.startsWith("/admin/opportunities")) return "Opportunities Management";
-    if (path.startsWith("/admin/blogs")) return "Blog Posts & Guides";
-    if (path.startsWith("/admin/categories")) return "Taxonomy Categories";
-    if (path.startsWith("/admin/users")) return "User & Role Management";
-    if (path.startsWith("/admin/subscribers")) return "Newsletter Subscribers";
-    if (path.startsWith("/admin/settings")) return "Global Settings";
+    const clean = path.replace(/\/+$/, "") || "/";
+    if (clean === "/admin") return "Editorial Overview";
+    if (clean.startsWith("/admin/opportunities")) return "Opportunities Management";
+    if (clean.startsWith("/admin/blogs")) return "Blog Posts & Guides";
+    if (clean.startsWith("/admin/categories")) return "Taxonomy Categories";
+    if (clean.startsWith("/admin/users")) return "User & Role Management";
+    if (clean.startsWith("/admin/subscribers")) return "Newsletter Subscribers";
+    if (clean.startsWith("/admin/settings")) return "Global Settings";
     return "Admin Hub";
   };
 

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useAuth } from "@/hooks/use-auth";
-import { useEffect, useState, useId } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -54,7 +54,8 @@ import {
   Award,
   DollarSign,
   Send,
-  RotateCcw,
+  Loader2,
+  AlertCircle,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -69,6 +70,7 @@ import {
   formatOpportunityMarkdown,
   parseOpportunityMarkdownDraft,
 } from "@/lib/sc-shared";
+import { adminJson, isValidHttpUrl, slugifyText } from "@/lib/admin-api";
 
 export const Route = createFileRoute("/admin/opportunities")({
   head: () => ({
@@ -84,6 +86,7 @@ const INITIAL_FORM_STATE = {
   provider: "",
   opportunity_type: "scholarship",
   category_id: "",
+  country_id: "",
   funding_type: "fully_funded",
   application_fee: "Free / No Application Fee",
   degree_levels: "[]",
@@ -277,6 +280,9 @@ export function AdminOpportunities() {
   const { token } = useAuth();
   const [opportunities, setOpportunities] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
+  const [countries, setCountries] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [filterTab, setFilterTab] = useState<
     "all" | "needs_review" | "verified" | "expired" | "draft"
   >("all");
@@ -291,9 +297,18 @@ export function AdminOpportunities() {
   const [formData, setFormData] = useState<any>(INITIAL_FORM_STATE);
   const [activeTab, setActiveTab] = useState<string>("basic");
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDraftParserOpen, setIsDraftParserOpen] = useState(false);
   const [rawDraftText, setRawDraftText] = useState("");
+
+  useEffect(() => {
+    return () => {
+      if (previewImage && previewImage.startsWith("blob:")) {
+        URL.revokeObjectURL(previewImage);
+      }
+    };
+  }, [previewImage]);
 
   const handleAutoFormatField = (field: string) => {
     const current = formData[field];
@@ -323,42 +338,48 @@ export function AdminOpportunities() {
       }
     }
 
+    if (parsed.title && !editingId && !updated.slug) {
+      updated.slug = slugifyText(parsed.title);
+    }
+
     setFormData(updated);
     setIsDraftParserOpen(false);
     setRawDraftText("");
     toast.success(`Smart Auto-Structure complete! Populated ${filledCount} fields.`);
   };
 
-  const fetchData = async () => {
-    const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api";
+  const fetchData = useCallback(async () => {
+    if (!token) return;
+    setIsLoading(true);
+    setLoadError(null);
     try {
-      const resOpps = await fetch(`${API_BASE_URL}/admin/opportunities`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (resOpps.ok) setOpportunities(await resOpps.json());
-
-      const resCats = await fetch(`${API_BASE_URL}/admin/categories`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (resCats.ok) setCategories(await resCats.json());
-    } catch {
-      toast.error("Failed to load opportunity data");
+      const [oppsData, catsData, countriesData] = await Promise.all([
+        adminJson<any[]>("/admin/opportunities", { token }),
+        adminJson<any[]>("/admin/categories", { token }),
+        adminJson<any[]>("/admin/countries", { token }).catch(() => []),
+      ]);
+      setOpportunities(Array.isArray(oppsData) ? oppsData : []);
+      setCategories(Array.isArray(catsData) ? catsData : []);
+      setCountries(Array.isArray(countriesData) ? countriesData : []);
+    } catch (err: any) {
+      setLoadError(err.message || "Failed to load opportunity data");
+      toast.error(err.message || "Failed to load opportunity data");
+    } finally {
+      setIsLoading(false);
     }
-  };
+  }, [token]);
 
   useEffect(() => {
     if (token) fetchData();
-  }, [token]);
+  }, [token, fetchData]);
 
   const handleDelete = async () => {
     if (!deleteId) return;
-    const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api";
 
-    const promise = fetch(`${API_BASE_URL}/admin/opportunities/${deleteId}`, {
+    const promise = adminJson(`/admin/opportunities/${deleteId}`, {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    }).then(async (res) => {
-      if (!res.ok) throw new Error("Failed to delete");
+      token,
+    }).then(() => {
       setOpportunities((prev) => prev.filter((o) => o.id !== deleteId));
       setDeleteId(null);
     });
@@ -366,12 +387,28 @@ export function AdminOpportunities() {
     toast.promise(promise, {
       loading: "Deleting opportunity...",
       success: "Opportunity deleted successfully!",
-      error: "Failed to delete opportunity.",
+      error: (err: any) => err.message || "Failed to delete opportunity.",
     });
+  };
+
+  const parseEligibleCountriesForInput = (raw: any): string => {
+    if (!raw) return "";
+    if (Array.isArray(raw)) return raw.join(", ");
+    if (typeof raw === "string") {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.join(", ");
+      } catch {
+        return raw;
+      }
+      return raw;
+    }
+    return String(raw);
   };
 
   const handleEdit = (opp: any) => {
     setEditingId(opp.id);
+    setSelectedImageFile(null);
     const existingImg = opp.featured_image || opp.image_url;
     setPreviewImage(existingImg ? getImageUrl(existingImg) : null);
 
@@ -382,6 +419,7 @@ export function AdminOpportunities() {
       provider: opp.provider || opp.university?.name || opp.organization?.name || "",
       opportunity_type: opp.opportunity_type || "scholarship",
       category_id: opp.category_id ? String(opp.category_id) : "",
+      country_id: opp.country_id ? String(opp.country_id) : "",
       funding_type: opp.funding_type || "fully_funded",
       application_fee: opp.application_fee || "Free / No Application Fee",
       degree_levels: opp.degree_levels
@@ -389,11 +427,7 @@ export function AdminOpportunities() {
           ? opp.degree_levels
           : JSON.stringify(opp.degree_levels)
         : "[]",
-      eligible_countries: opp.eligible_countries
-        ? Array.isArray(opp.eligible_countries)
-          ? opp.eligible_countries.join(", ")
-          : String(opp.eligible_countries)
-        : "",
+      eligible_countries: parseEligibleCountriesForInput(opp.eligible_countries),
       eligibility: opp.eligibility || "",
       benefits: opp.benefits || "",
       required_documents: opp.required_documents || "",
@@ -401,16 +435,16 @@ export function AdminOpportunities() {
       application_link: opp.application_link || "",
       official_website: opp.official_website || "",
       application_open_date: opp.application_open_date
-        ? opp.application_open_date.split("T")[0]
+        ? String(opp.application_open_date).split("T")[0]
         : "",
-      deadline: opp.deadline ? opp.deadline.split("T")[0] : "",
+      deadline: opp.deadline ? String(opp.deadline).split("T")[0] : "",
       verification_status: opp.verification_status || (opp.is_verified ? "verified" : "unverified"),
       verified_by: opp.verified_by || "ScholarsConnect Editorial Team",
       official_source_url: opp.official_source_url || "",
       last_verified_at: opp.last_verified_at
-        ? opp.last_verified_at.split("T")[0]
+        ? String(opp.last_verified_at).split("T")[0]
         : opp.updated_at
-          ? opp.updated_at.split("T")[0]
+          ? String(opp.updated_at).split("T")[0]
           : "",
       application_difficulty: opp.application_difficulty || "Moderate",
       best_for: opp.best_for || "",
@@ -433,6 +467,7 @@ export function AdminOpportunities() {
 
   const handleCreate = () => {
     setEditingId(null);
+    setSelectedImageFile(null);
     setPreviewImage(null);
     setFormData({
       ...INITIAL_FORM_STATE,
@@ -445,21 +480,8 @@ export function AdminOpportunities() {
   const handleFieldChange = (field: string, value: any) => {
     setFormData((prev: any) => {
       const updated = { ...prev, [field]: value };
-      // Auto-generate slug from title if creating and slug was empty
-      if (
-        field === "title" &&
-        !editingId &&
-        (!prev.slug ||
-          prev.slug ===
-            prev.title
-              .toLowerCase()
-              .replace(/[^a-z0-9]+/g, "-")
-              .replace(/(^-|-$)/g, ""))
-      ) {
-        updated.slug = value
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/(^-|-$)/g, "");
+      if (field === "title" && !editingId && (!prev.slug || prev.slug === slugifyText(prev.title))) {
+        updated.slug = slugifyText(value);
       }
       return updated;
     });
@@ -470,20 +492,22 @@ export function AdminOpportunities() {
       toast.error("Please enter a title first");
       return;
     }
-    const cleanSlug = formData.title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/(^-|-$)/g, "");
+    const cleanSlug = slugifyText(formData.title);
     setFormData((prev: any) => ({ ...prev, slug: cleanSlug }));
     toast.success("Slug generated from title");
   };
 
   const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      const previewUrl = URL.createObjectURL(file);
-      setPreviewImage(previewUrl);
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Cover image must be 5MB or smaller.");
+      e.target.value = "";
+      return;
     }
+    setSelectedImageFile(file);
+    const previewUrl = URL.createObjectURL(file);
+    setPreviewImage(previewUrl);
   };
 
   const toggleDegreeLevel = (val: string) => {
@@ -544,13 +568,28 @@ export function AdminOpportunities() {
     e.preventDefault();
 
     if (!formData.title?.trim()) {
-      toast.error("Title is required (Step 1)");
+      toast.error("Title is required (Step 1).");
       setActiveTab("basic");
       return;
     }
     if (!formData.slug?.trim()) {
-      toast.error("URL Slug is required (Step 1)");
+      toast.error("URL Slug is required (Step 1).");
       setActiveTab("basic");
+      return;
+    }
+    if (!isValidHttpUrl(formData.application_link)) {
+      toast.error("Application Portal Link must start with https:// or http:// (Step 3).");
+      setActiveTab("dates");
+      return;
+    }
+    if (!isValidHttpUrl(formData.official_website)) {
+      toast.error("Official Program Website must start with https:// or http:// (Step 3).");
+      setActiveTab("dates");
+      return;
+    }
+    if (!isValidHttpUrl(formData.official_source_url)) {
+      toast.error("Official Primary Source URL must start with https:// or http:// (Step 4).");
+      setActiveTab("editorial");
       return;
     }
 
@@ -580,32 +619,25 @@ export function AdminOpportunities() {
       }
     });
 
-    const fileInput = document.getElementById("cover-image-upload") as HTMLInputElement;
-    if (fileInput && fileInput.files && fileInput.files[0]) {
-      formPayload.append("image", fileInput.files[0]);
+    if (selectedImageFile) {
+      formPayload.append("image", selectedImageFile);
     }
 
     if (editingId) formPayload.append("_method", "PUT");
-
-    const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api";
     const endpoint = editingId ? `/admin/opportunities/${editingId}` : `/admin/opportunities`;
 
     try {
-      const res = await fetch(API_BASE_URL + endpoint, {
+      await adminJson(endpoint, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+        token,
         body: formPayload,
       });
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.message || "Error saving opportunity data");
-      }
 
       toast.success(
         editingId ? "Opportunity updated successfully!" : "Opportunity created successfully!",
       );
       setIsModalOpen(false);
+      setSelectedImageFile(null);
       fetchData();
     } catch (err: any) {
       toast.error(err.message || "Failed to save opportunity");
@@ -732,6 +764,19 @@ export function AdminOpportunities() {
           </Button>
         </div>
       </div>
+
+      {/* Load Error Banner */}
+      {loadError && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={fetchData} className="bg-white">
+            Retry
+          </Button>
+        </div>
+      )}
 
       {/* Metrics Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -879,7 +924,17 @@ export function AdminOpportunities() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 font-sans">
-              {filteredOpportunities.map((opp) => {
+              {isLoading ? (
+                <tr>
+                  <td colSpan={5} className="px-6 py-14 text-center text-gray-500 font-sans">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <Loader2 className="h-6 w-6 animate-spin text-emerald-600" />
+                      <p>Loading opportunities...</p>
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                filteredOpportunities.map((opp) => {
                 const days = daysUntil(opp.deadline);
                 const isClosed = opp.is_expired || (days !== null && days < 0);
 
@@ -1003,9 +1058,10 @@ export function AdminOpportunities() {
                     </td>
                   </tr>
                 );
-              })}
+              })
+              )}
 
-              {filteredOpportunities.length === 0 && (
+              {!isLoading && filteredOpportunities.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-6 py-14 text-center text-gray-500 font-sans">
                     {opportunities.length === 0
@@ -1044,7 +1100,7 @@ export function AdminOpportunities() {
       {/* SMART MARKDOWN AUTO-STRUCTURE MODAL */}
       <Dialog open={isDraftParserOpen} onOpenChange={setIsDraftParserOpen}>
         <DialogContent className="w-[94vw] max-w-2xl max-h-[90vh] overflow-hidden flex flex-col p-0 gap-0 bg-white rounded-2xl shadow-2xl border border-border">
-          <DialogHeader className="px-6 py-4 bg-muted/20 border-b border-border">
+          <DialogHeader className="px-6 py-4 pr-14 bg-muted/20 border-b border-border">
             <div className="flex items-center gap-2">
               <Wand2 className="h-5 w-5 text-emerald-600" />
               <DialogTitle className="text-base sm:text-lg font-bold font-heading text-navy">
@@ -1129,7 +1185,7 @@ Official Website: https://www.rhodeshouse.ox.ac.uk`}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
         <DialogContent className="w-[96vw] max-w-5xl max-h-[95vh] overflow-hidden flex flex-col p-0 gap-0 bg-[#F8FAFC] rounded-2xl shadow-2xl border-0">
           {/* Modal Header */}
-          <DialogHeader className="px-6 py-4 bg-white border-b border-gray-100 flex flex-row items-center justify-between shrink-0">
+          <DialogHeader className="px-6 py-4 pr-14 sm:pr-16 bg-white border-b border-gray-100 flex flex-row items-center justify-between gap-3 shrink-0">
             <div>
               <div className="flex items-center gap-2">
                 <DialogTitle className="text-lg font-bold font-heading text-gray-900">
@@ -1316,7 +1372,7 @@ Official Website: https://www.rhodeshouse.ox.ac.uk`}
                       2. Provider & Classification
                     </h3>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
                       <div className="space-y-1.5">
                         <Label className="font-semibold text-gray-800">
                           Awarding Body / Provider
@@ -1363,6 +1419,29 @@ Official Website: https://www.rhodeshouse.ox.ac.uk`}
                             <SelectItem value="none">No Specific Category</SelectItem>
                             {categories.map((c: any) => (
                               <SelectItem key={c.id} value={String(c.id)}>
+                                {c.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label className="font-semibold text-gray-800">Host Country</Label>
+                        <Select
+                          value={formData.country_id || "none"}
+                          onValueChange={(v) =>
+                            handleFieldChange("country_id", v === "none" ? "" : v)
+                          }
+                        >
+                          <SelectTrigger className="bg-white">
+                            <SelectValue placeholder="Select Country" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">Global / Multiple</SelectItem>
+                            {countries.map((c: any) => (
+                              <SelectItem key={c.id} value={String(c.id)}>
+                                {c.flag_emoji ? `${c.flag_emoji} ` : ""}
                                 {c.name}
                               </SelectItem>
                             ))}
@@ -1419,9 +1498,15 @@ Official Website: https://www.rhodeshouse.ox.ac.uk`}
                           className="bg-white cursor-pointer text-xs"
                         />
                         <p className="text-[11px] text-gray-400">
-                          Recommended: 1200x630px JPG, PNG, or WebP. Leave blank to retain current
-                          image.
+                          Recommended: 1200x630px JPG, PNG, or WebP (max 5MB). Leave blank to retain
+                          current image.
                         </p>
+                        {selectedImageFile && (
+                          <p className="text-[11px] text-emerald-700 font-medium">
+                            Ready to upload: {selectedImageFile.name} (
+                            {(selectedImageFile.size / 1024).toFixed(0)} KB)
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1963,6 +2048,8 @@ Official Website: https://www.rhodeshouse.ox.ac.uk`}
                           <SelectContent>
                             <SelectItem value="published">Published (Live to Students)</SelectItem>
                             <SelectItem value="draft">Draft (Private in Admin)</SelectItem>
+                            <SelectItem value="closed">Closed (Applications Ended)</SelectItem>
+                            <SelectItem value="archived">Archived (Hidden)</SelectItem>
                           </SelectContent>
                         </Select>
                       </div>
@@ -2069,6 +2156,17 @@ Official Website: https://www.rhodeshouse.ox.ac.uk`}
                         placeholder="e.g. Apply for the Oxford Rhodes Scholarship 2026. Discover full funding coverage, eligibility criteria, application steps, and editorial advice."
                         className="bg-white h-20 text-sm"
                       />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="font-semibold text-gray-800">Meta Keywords</Label>
+                      <Input
+                        value={formData.meta_keywords}
+                        onChange={(e) => handleFieldChange("meta_keywords", e.target.value)}
+                        placeholder="e.g. fully funded scholarship, oxford, postgraduate funding"
+                        className="bg-white"
+                      />
+                      <p className="text-[11px] text-gray-400">Comma-separated keywords.</p>
                     </div>
 
                     {/* Google Search Card Preview */}

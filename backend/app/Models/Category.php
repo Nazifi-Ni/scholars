@@ -12,5 +12,11 @@ class Category extends Model
         'icon',
         'description',
         'sort_order',
+        'is_featured_on_home',
+    ];
+
+    protected $casts = [
+        'is_featured_on_home' => 'boolean',
+        'sort_order' => 'integer',
     ];
 }

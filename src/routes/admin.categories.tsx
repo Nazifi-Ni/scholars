@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useAuth } from "@/hooks/use-auth";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -18,15 +18,27 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
-import { Edit2, Trash2, PlusCircle, Tags } from "lucide-react";
+import { Edit2, Trash2, PlusCircle, Tags, Loader2, AlertCircle, Wand2 } from "lucide-react";
+import { adminJson, slugifyText } from "@/lib/admin-api";
 
 export const Route = createFileRoute("/admin/categories")({
   component: AdminCategories,
 });
 
+const INITIAL_CATEGORY_FORM = {
+  name: "",
+  slug: "",
+  description: "",
+  icon: "",
+  sort_order: 0,
+};
+
 function AdminCategories() {
   const { token } = useAuth();
   const [categories, setCategories] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Modals
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -34,47 +46,42 @@ function AdminCategories() {
 
   // Form State
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [formData, setFormData] = useState<any>({
-    name: "",
-    slug: "",
-    description: "",
-    icon: "",
-    sort_order: 0,
-  });
+  const [formData, setFormData] = useState<any>(INITIAL_CATEGORY_FORM);
 
-  const fetchCategories = async () => {
-    const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api";
+  const fetchCategories = useCallback(async () => {
+    if (!token) return;
+    setIsLoading(true);
+    setLoadError(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/categories`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) setCategories(await res.json());
-    } catch (e) {
-      toast.error("Failed to load categories");
+      const data = await adminJson<any[]>("/admin/categories", { token });
+      setCategories(Array.isArray(data) ? data : []);
+    } catch (err: any) {
+      setLoadError(err.message || "Failed to load categories");
+      toast.error(err.message || "Failed to load categories");
+    } finally {
+      setIsLoading(false);
     }
-  };
+  }, [token]);
 
   useEffect(() => {
     if (token) fetchCategories();
-  }, [token]);
+  }, [token, fetchCategories]);
 
   const handleDelete = async () => {
     if (!deleteId) return;
-    const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api";
 
-    const promise = fetch(`${API_BASE_URL}/admin/categories/${deleteId}`, {
+    const promise = adminJson(`/admin/categories/${deleteId}`, {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    }).then(async (res) => {
-      if (!res.ok) throw new Error("Failed to delete");
-      setCategories(categories.filter((c) => c.id !== deleteId));
+      token,
+    }).then(() => {
+      setCategories((prev) => prev.filter((c) => c.id !== deleteId));
       setDeleteId(null);
     });
 
     toast.promise(promise, {
       loading: "Deleting category...",
       success: "Category deleted successfully!",
-      error: "Failed to delete category.",
+      error: (err: any) => err.message || "Failed to delete category.",
     });
   };
 
@@ -85,74 +92,73 @@ function AdminCategories() {
       slug: cat.slug || "",
       description: cat.description || "",
       icon: cat.icon || "",
-      sort_order: cat.sort_order || 0,
+      sort_order: cat.sort_order ?? 0,
     });
     setIsModalOpen(true);
   };
 
   const handleCreate = () => {
     setEditingId(null);
-    setFormData({
-      name: "",
-      slug: "",
-      description: "",
-      icon: "",
-      sort_order: 0,
-    });
+    setFormData(INITIAL_CATEGORY_FORM);
     setIsModalOpen(true);
   };
 
   const handleFieldChange = (field: string, value: any) => {
-    setFormData((prev: any) => ({ ...prev, [field]: value }));
+    setFormData((prev: any) => {
+      const updated = { ...prev, [field]: value };
+      if (field === "name" && !editingId && (!prev.slug || prev.slug === slugifyText(prev.name))) {
+        updated.slug = slugifyText(value);
+      }
+      return updated;
+    });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!formData.name?.trim() || !formData.slug?.trim()) {
+      toast.error("Name and slug are required.");
+      return;
+    }
 
+    setIsSubmitting(true);
     const formPayload = new FormData();
     Object.keys(formData).forEach((key) => {
-      formPayload.append(key, formData[key]);
+      formPayload.append(key, formData[key] ?? "");
     });
 
     if (editingId) formPayload.append("_method", "PUT");
-
-    const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api";
     const endpoint = editingId ? `/admin/categories/${editingId}` : `/admin/categories`;
 
-    const promise = fetch(API_BASE_URL + endpoint, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
-      body: formPayload,
-    }).then(async (res) => {
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.message || "Error saving data");
-      }
+    try {
+      await adminJson(endpoint, {
+        method: "POST",
+        token,
+        body: formPayload,
+      });
+      toast.success(editingId ? "Category updated successfully!" : "Category created successfully!");
       setIsModalOpen(false);
       fetchCategories();
-    });
-
-    toast.promise(promise, {
-      loading: "Saving category...",
-      success: "Category saved successfully!",
-      error: (err) => err.message,
-    });
+    } catch (err: any) {
+      toast.error(err.message || "Failed to save category");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleToggleFeatured = async (id: number) => {
-    const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api";
-    const promise = fetch(`${API_BASE_URL}/admin/categories/${id}/toggle-featured`, {
+    const promise = adminJson(`/admin/categories/${id}/toggle-featured`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    }).then(async (res) => {
-      if (!res.ok) throw new Error("Failed to toggle featured status");
-      fetchCategories();
+      token,
+    }).then((updated: any) => {
+      setCategories((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, is_featured_on_home: updated.is_featured_on_home } : c)),
+      );
     });
 
     toast.promise(promise, {
       loading: "Updating status...",
       success: "Category updated!",
-      error: "Update failed.",
+      error: (err: any) => err.message || "Update failed.",
     });
   };
 
@@ -172,6 +178,18 @@ function AdminCategories() {
         </Button>
       </div>
 
+      {loadError && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={fetchCategories} className="bg-white">
+            Retry
+          </Button>
+        </div>
+      )}
+
       {/* Table */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
         <div className="overflow-x-auto">
@@ -186,43 +204,59 @@ function AdminCategories() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {categories.map((cat) => (
-                <tr key={cat.id} className="hover:bg-gray-50/50 transition-colors group">
-                  <td className="px-6 py-4 text-2xl">{cat.icon}</td>
-                  <td className="px-6 py-4 font-semibold text-gray-900">{cat.name}</td>
-                  <td className="px-6 py-4 text-center">
-                    <Switch
-                      checked={!!cat.is_featured_on_home}
-                      onCheckedChange={() => handleToggleFeatured(cat.id)}
-                      className="data-[state=checked]:bg-indigo-600"
-                    />
-                  </td>
-                  <td className="px-6 py-4 text-center text-gray-500 font-mono">
-                    {cat.sort_order}
-                  </td>
-                  <td className="px-6 py-4 text-right">
-                    <div className="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-                        onClick={() => handleEdit(cat)}
-                      >
-                        <Edit2 className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50"
-                        onClick={() => setDeleteId(cat.id)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+              {isLoading ? (
+                <tr>
+                  <td colSpan={5} className="px-6 py-12 text-center text-gray-500">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
+                      <p>Loading categories...</p>
                     </div>
                   </td>
                 </tr>
-              ))}
-              {categories.length === 0 && (
+              ) : (
+                categories.map((cat) => (
+                  <tr key={cat.id} className="hover:bg-gray-50/50 transition-colors group">
+                    <td className="px-6 py-4 text-2xl">{cat.icon || "📁"}</td>
+                    <td className="px-6 py-4">
+                      <div className="font-semibold text-gray-900">{cat.name}</div>
+                      <div className="text-xs text-gray-400 font-mono">{cat.slug}</div>
+                    </td>
+                    <td className="px-6 py-4 text-center">
+                      <Switch
+                        checked={!!cat.is_featured_on_home}
+                        onCheckedChange={() => handleToggleFeatured(cat.id)}
+                        className="data-[state=checked]:bg-indigo-600"
+                      />
+                    </td>
+                    <td className="px-6 py-4 text-center text-gray-500 font-mono">
+                      {cat.sort_order ?? 0}
+                    </td>
+                    <td className="px-6 py-4 text-right">
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                          onClick={() => handleEdit(cat)}
+                          title="Edit Category"
+                        >
+                          <Edit2 className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50"
+                          onClick={() => setDeleteId(cat.id)}
+                          title="Delete Category"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+              {!isLoading && categories.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-6 py-12 text-center text-gray-500">
                     <div className="flex flex-col items-center justify-center">
@@ -259,8 +293,8 @@ function AdminCategories() {
 
       {/* Create/Edit Modal */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="max-w-xl p-0 gap-0 bg-gray-50">
-          <DialogHeader className="px-6 py-4 bg-white border-b border-gray-100">
+        <DialogContent className="max-w-xl p-0 gap-0 bg-gray-50 overflow-hidden">
+          <DialogHeader className="px-6 py-4 pr-14 bg-white border-b border-gray-100">
             <DialogTitle className="text-xl">
               {editingId ? "Edit Category" : "Create Category"}
             </DialogTitle>
@@ -278,12 +312,21 @@ function AdminCategories() {
                 />
               </div>
               <div className="space-y-2">
-                <Label>Slug</Label>
+                <div className="flex items-center justify-between">
+                  <Label>Slug</Label>
+                  <button
+                    type="button"
+                    onClick={() => handleFieldChange("slug", slugifyText(formData.name))}
+                    className="text-[11px] text-indigo-600 hover:underline inline-flex items-center gap-1"
+                  >
+                    <Wand2 className="h-3 w-3" /> Generate
+                  </button>
+                </div>
                 <Input
                   value={formData.slug}
                   onChange={(e) => handleFieldChange("slug", e.target.value)}
                   required
-                  className="bg-white"
+                  className="bg-white font-mono text-xs"
                 />
               </div>
             </div>
@@ -314,7 +357,6 @@ function AdminCategories() {
                     value={formData.sort_order}
                     onChange={(e) => handleFieldChange("sort_order", e.target.value)}
                     type="number"
-                    required
                     className="bg-white"
                   />
                 </div>
@@ -325,8 +367,12 @@ function AdminCategories() {
               <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" className="bg-indigo-600 hover:bg-indigo-700 shadow-md">
-                {editingId ? "Save Changes" : "Create Category"}
+              <Button
+                type="submit"
+                disabled={isSubmitting}
+                className="bg-indigo-600 hover:bg-indigo-700 shadow-md"
+              >
+                {isSubmitting ? "Saving..." : editingId ? "Save Changes" : "Create Category"}
               </Button>
             </div>
           </form>

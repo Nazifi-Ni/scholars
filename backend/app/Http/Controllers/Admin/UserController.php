@@ -78,9 +78,12 @@ class UserController extends Controller
         return response()->json($user);
     }
 
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
         $user = User::findOrFail($id);
+        if ($request->user() && $request->user()->id === $user->id) {
+            return response()->json(['message' => 'You cannot delete your own account while signed in.'], 422);
+        }
         $user->delete();
         return response()->json(null, 204);
     }
